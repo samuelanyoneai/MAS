@@ -972,6 +972,24 @@ function CriteriosView({
 }
 
 // ─── Vista: Cargar Repositorios ───────────────────────────────────────────────
+// Saca la URL de cada linea de un archivo .txt (una URL por linea) o .csv
+// (columna "url" en cualquier posicion, p.ej. "nombre,tier,url").
+export function extractUrlsFromFileText(text) {
+  return text
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean)
+    .map(line => {
+      if (line.startsWith('http')) return line
+      const field = line
+        .split(',')
+        .map(f => f.trim().replace(/^"|"$/g, ''))
+        .find(f => f.startsWith('http'))
+      return field || null
+    })
+    .filter(Boolean)
+}
+
 export function CargaView({ onStart, errorMsg }) {
   const [urls, setUrls]       = useState('')
   const [token, setToken]     = useState('')
@@ -989,10 +1007,7 @@ export function CargaView({ onStart, errorMsg }) {
     setCsvFile(file)
     const reader = new FileReader()
     reader.onload = ev => {
-      const lines = ev.target.result.split('\n')
-        .map(l => l.trim())
-        .filter(l => l.startsWith('http'))
-      setUrls(lines.join('\n'))
+      setUrls(extractUrlsFromFileText(ev.target.result).join('\n'))
     }
     reader.readAsText(file)
   }, [])
@@ -1003,8 +1018,7 @@ export function CargaView({ onStart, errorMsg }) {
     setCsvFile(file)
     const reader = new FileReader()
     reader.onload = ev => {
-      const lines = ev.target.result.split('\n').map(l => l.trim()).filter(l => l.startsWith('http'))
-      setUrls(lines.join('\n'))
+      setUrls(extractUrlsFromFileText(ev.target.result).join('\n'))
     }
     reader.readAsText(file)
   }

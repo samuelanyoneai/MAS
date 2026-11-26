@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { isValidEvalId, normalizeResult, WeightsModal, CargaView, ReportesView } from './App'
+import { isValidEvalId, normalizeResult, extractUrlsFromFileText, WeightsModal, CargaView, ReportesView } from './App'
 import App from './App'
 
 // ─── isValidEvalId ──────────────────────────────────────────────────────────
@@ -102,6 +102,31 @@ describe('ReportesView filtros', () => {
     expect(screen.getByLabelText('Filtrar por alertas')).toBeInTheDocument()
     expect(screen.getByLabelText('Umbral mínimo')).toBeInTheDocument()
     expect(screen.getByLabelText('Ordenar por')).toBeInTheDocument()
+  })
+})
+
+// ─── extractUrlsFromFileText ────────────────────────────────────────────────
+
+describe('extractUrlsFromFileText', () => {
+  it('extrae URLs de un archivo con una URL por linea', () => {
+    const text = 'https://github.com/a/b\nhttps://github.com/c/d\n'
+    expect(extractUrlsFromFileText(text)).toEqual([
+      'https://github.com/a/b',
+      'https://github.com/c/d',
+    ])
+  })
+
+  it('extrae la URL de un CSV con columna "url" en cualquier posicion, descartando la cabecera', () => {
+    const text = 'nombre,tier,url\r\neval-001,cumple,https://github.com/samuelanyoneai/eval-001\r\neval-002,cumple,https://github.com/samuelanyoneai/eval-002\r\n'
+    expect(extractUrlsFromFileText(text)).toEqual([
+      'https://github.com/samuelanyoneai/eval-001',
+      'https://github.com/samuelanyoneai/eval-002',
+    ])
+  })
+
+  it('ignora lineas vacias y filas sin ninguna URL', () => {
+    const text = 'nombre,tier,url\n\neval-001,cumple,\n'
+    expect(extractUrlsFromFileText(text)).toEqual([])
   })
 })
 
