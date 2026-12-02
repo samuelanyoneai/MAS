@@ -28,7 +28,7 @@ def coordinator_agent(state: EvaluationState) -> dict[str, Any]:
     if not repo_data:
         # no se pudo bajar el repo, lo anotamos como error y seguimos con el siguiente
         url = state["repo_urls"][idx]
-        error_result = _error_result(url, "No se pudo extraer el repositorio.")
+        error_result = _error_result(url, "No se pudo extraer el repositorio.", state.get("student_names") or {})
         return {
             "results": state["results"] + [error_result],
             "current_index": idx + 1,
@@ -55,12 +55,14 @@ def coordinator_agent(state: EvaluationState) -> dict[str, Any]:
     alerts: list[str] = _generate_alerts(temporal, versioning, repo_data, state["criteria"])
 
     pattern_label = temporal.get("pattern_label", "Sin datos")
+    student_names = state.get("student_names") or {}
+    student = student_names.get(repo_data["owner"], repo_data["owner"])
 
     repo_result = RepoResult(
         url=repo_data["url"],
         owner=repo_data["owner"],
         repo_name=repo_data["repo_name"],
-        student=repo_data["owner"],
+        student=student,
         structural=structural,
         versioning=versioning,
         temporal=temporal,
@@ -243,12 +245,13 @@ def _empty_content() -> ContentResult:
     )
 
 
-def _error_result(url: str, msg: str) -> RepoResult:
+def _error_result(url: str, msg: str, student_names: dict[str, str] | None = None) -> RepoResult:
     parts = url.rstrip("/").split("/")
     owner = parts[-2] if len(parts) >= 2 else "unknown"
     repo_name = parts[-1] if parts else "unknown"
+    student = (student_names or {}).get(owner, owner)
     return RepoResult(
-        url=url, owner=owner, repo_name=repo_name, student=owner,
+        url=url, owner=owner, repo_name=repo_name, student=student,
         structural=None, versioning=None, temporal=None, content=None,
         global_score=0.0, alerts=[], pattern_label="Error",
         report_html=None, error=msg,

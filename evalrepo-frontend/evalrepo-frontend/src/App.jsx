@@ -972,6 +972,28 @@ function CriteriosView({
 }
 
 // ─── Vista: Cargar Repositorios ───────────────────────────────────────────────
+// Arma {usuario_de_github: nombre_real} a partir de un CSV opcional de
+// estudiantes (nombre,url_de_perfil_de_github, en cualquier orden de columnas).
+// El usuario se saca del ultimo segmento de la URL de GitHub. Lineas sin una
+// URL de GitHub (p.ej. la cabecera) se ignoran, igual que extractUrlsFromFileText.
+export function extractStudentNamesFromCSV(text) {
+  const map = {}
+  text
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean)
+    .forEach(line => {
+      const fields = line.split(',').map(f => f.trim().replace(/^"|"$/g, ''))
+      const urlField = fields.find(f => f.includes('github.com'))
+      if (!urlField) return
+      const username = urlField.replace(/\/+$/, '').split('/').pop()
+      const nameField = fields.find(f => f && f !== urlField)
+      if (!username || !nameField) return
+      map[username] = nameField
+    })
+  return map
+}
+
 // Saca la URL de cada linea de un archivo .txt (una URL por linea) o .csv
 // (columna "url" en cualquier posicion, p.ej. "nombre,tier,url").
 export function extractUrlsFromFileText(text) {
@@ -996,6 +1018,8 @@ export function CargaView({ onStart, errorMsg }) {
   const [config, setConfig]   = useState('Configuración por defecto UTPL')
   const [dragging, setDragging] = useState(false)
   const [csvFile, setCsvFile]   = useState(null)
+  const [studentsFile, setStudentsFile] = useState(null)
+  const [studentNames, setStudentNames] = useState({})
   const dropRef = useRef()
 
   const repoList = urls.split('\n').filter(u => u.trim().startsWith('http'))
@@ -1020,6 +1044,15 @@ export function CargaView({ onStart, errorMsg }) {
     reader.onload = ev => {
       setUrls(extractUrlsFromFileText(ev.target.result).join('\n'))
     }
+    reader.readAsText(file)
+  }
+
+  const handleStudentsFileInput = e => {
+    const file = e.target.files[0]
+    if (!file) return
+    setStudentsFile(file)
+    const reader = new FileReader()
+    reader.onload = ev => setStudentNames(extractStudentNamesFromCSV(ev.target.result))
     reader.readAsText(file)
   }
 
@@ -1128,6 +1161,33 @@ export function CargaView({ onStart, errorMsg }) {
         </div>
       </SectionCard>
 
+      {/* Nombres de estudiantes (opcional) */}
+      <SectionCard title="Nombres de estudiantes (opcional)">
+        <p style={{ fontSize: 12, color: C.textSub, margin: '0 0 10px' }}>
+          Sube un CSV con el nombre de cada estudiante y el link de su perfil de GitHub
+          (columnas en cualquier orden, ej. <code>nombre,github</code>) para que los informes
+          muestren el nombre real en vez del usuario de GitHub, tanto para el repositorio como
+          para quienes hicieron los commits. Si no subes nada, se usan los usuarios de GitHub
+          tal cual, como siempre.
+        </p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Btn variant="secondary" onClick={() => document.getElementById('students-csv-input').click()}>
+            {studentsFile ? 'Cambiar archivo' : 'Subir CSV de estudiantes'}
+          </Btn>
+          <input id="students-csv-input" type="file" accept=".csv,.txt" style={{ display: 'none' }}
+            onChange={handleStudentsFileInput} />
+          {studentsFile && (
+            <>
+              <span style={{ fontSize: 13 }}>
+                {studentsFile.name} · {Object.keys(studentNames).length} nombre(s) detectado(s)
+              </span>
+              <Btn variant="ghost" style={{ color: C.red, fontSize: 12 }}
+                onClick={() => { setStudentsFile(null); setStudentNames({}) }}>Quitar</Btn>
+            </>
+          )}
+        </div>
+      </SectionCard>
+
       {/* Preview */}
       {repoList.length > 0 && (
         <SectionCard title={`Vista previa de repositorios detectados`}>
@@ -1160,7 +1220,7 @@ export function CargaView({ onStart, errorMsg }) {
         <Btn variant="secondary" onClick={() => { setUrls(''); setCsvFile(null); setToken('') }}>Cancelar</Btn>
         <Btn
           disabled={!token || repoList.length === 0}
-          onClick={() => onStart(repoList, token, config)}>
+          onClick={() => onStart(repoList, token, config, studentNames)}>
           Iniciar evaluación
         </Btn>
       </div>
@@ -1477,8 +1537,18 @@ function ReporteIndividual({ r, evalId, onBack, onOverride, onOverrideContent })
         ))}
         <Bullet ok={r.struct.readmeOk} text={`README: ${r.struct.readmeChars} caracteres`} />
         {r.struct.branchChecks.map((c, i) => (
-          <Bullet key={`branch-${i}`} ok={c.found}
-            text={`${c.path} en rama "${c.branch}"${c.found ? ' presente' : ' ausente'}`} />
+          <div key={`branch-${i}`}>
+            <Bullet ok={c.found}
+              text={`${c.path} en rama "${c.branch}"${c.found ? ' presente' : ' ausente'}`} />
+            {!c.found && c.found_elsewhere && (
+              <div style={{
+                fontSize: 12, color: C.amber, background: C.amberSoft, border: `1px solid ${C.amberBdr}`,
+                borderRadius: 6, padding: '5px 10px', margin: '2px 0 8px 16px',
+              }}>
+                ⚠ No se encontró en la ubicación esperada, pero sí se encontró en {c.found_elsewhere}.
+              </div>
+            )}
+          </div>
         ))}
         {r.struct.alternativeChecks.map((c, i) => (
           <Bullet key={`alt-${i}`} ok={c.found}
@@ -1998,7 +2068,7 @@ export default function App() {
     return patch
   }
 
-  const handleStart = async (urls, token) => {
+  const handleStart = async (urls, token, _config, studentNames) => {
     setRepoList(urls)
     setTotal(urls.length)
     setProcessed(0)
@@ -2015,7 +2085,10 @@ export default function App() {
       const res  = await fetch(`${API_BASE}/evaluate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ repo_urls: urls, github_token: token, criteria }),
+        body: JSON.stringify({
+          repo_urls: urls, github_token: token, criteria,
+          ...(studentNames && Object.keys(studentNames).length > 0 ? { student_names: studentNames } : {}),
+        }),
       })
       const data = await res.json()
       if (!res.ok) {

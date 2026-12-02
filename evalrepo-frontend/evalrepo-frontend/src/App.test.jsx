@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { isValidEvalId, normalizeResult, extractUrlsFromFileText, WeightsModal, CargaView, ReportesView } from './App'
+import { isValidEvalId, normalizeResult, extractUrlsFromFileText, extractStudentNamesFromCSV, WeightsModal, CargaView, ReportesView } from './App'
 import App from './App'
 
 // ─── isValidEvalId ──────────────────────────────────────────────────────────
@@ -76,6 +76,11 @@ describe('CargaView dropzone', () => {
 
     expect(clickSpy).not.toHaveBeenCalled()
   })
+
+  it('expone un input opcional para subir el CSV de nombres de estudiantes', () => {
+    renderDropzone()
+    expect(document.getElementById('students-csv-input')).toBeInTheDocument()
+  })
 })
 
 // ─── ReportesView (filtros con label asociado) ─────────────────────────────
@@ -127,6 +132,32 @@ describe('extractUrlsFromFileText', () => {
   it('ignora lineas vacias y filas sin ninguna URL', () => {
     const text = 'nombre,tier,url\n\neval-001,cumple,\n'
     expect(extractUrlsFromFileText(text)).toEqual([])
+  })
+})
+
+// ─── extractStudentNamesFromCSV ─────────────────────────────────────────────
+
+describe('extractStudentNamesFromCSV', () => {
+  it('mapea el usuario de GitHub (sacado de la URL) al nombre real', () => {
+    const text = 'nombre,github\r\nJuan Pérez,https://github.com/juanperez\r\nAna Ruiz,https://github.com/anaruiz\r\n'
+    expect(extractStudentNamesFromCSV(text)).toEqual({
+      juanperez: 'Juan Pérez',
+      anaruiz: 'Ana Ruiz',
+    })
+  })
+
+  it('funciona sin importar el orden de las columnas', () => {
+    const text = 'https://github.com/juanperez,Juan Pérez'
+    expect(extractStudentNamesFromCSV(text)).toEqual({ juanperez: 'Juan Pérez' })
+  })
+
+  it('ignora lineas sin ninguna URL de GitHub (p.ej. la cabecera)', () => {
+    const text = 'nombre,github\n\nJuan Pérez,https://github.com/juanperez\n'
+    expect(extractStudentNamesFromCSV(text)).toEqual({ juanperez: 'Juan Pérez' })
+  })
+
+  it('devuelve un objeto vacio si no se le pasa nada util', () => {
+    expect(extractStudentNamesFromCSV('')).toEqual({})
   })
 })
 

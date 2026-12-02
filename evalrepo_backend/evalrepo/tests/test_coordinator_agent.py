@@ -29,6 +29,29 @@ def test_coordinator_repo_sin_datos_queda_como_error():
     assert result["current_index"] == 1
 
 
+# Prueba para que, si hay un CSV de nombres de estudiantes, se use el nombre real
+def test_coordinator_usa_nombre_real_del_csv_de_estudiantes():
+    state = make_state(student_names={"estudiante": "Juan Pérez"})
+    result = coordinator_agent(state)
+    assert result["results"][0]["student"] == "Juan Pérez"
+    assert result["results"][0]["owner"] == "estudiante"
+
+
+# Prueba para que, sin mapeo para ese usuario, se use el usuario de GitHub tal cual
+def test_coordinator_sin_mapeo_usa_el_usuario_de_github():
+    state = make_state(student_names={"otro-usuario": "Otra Persona"})
+    result = coordinator_agent(state)
+    assert result["results"][0]["student"] == "estudiante"
+
+
+# Prueba para que el nombre real tambien se use cuando el repo no se pudo extraer
+def test_coordinator_usa_nombre_real_en_resultado_de_error():
+    state = make_state(current_repo_data=None, student_names={"juan": "Juan Pérez"})
+    result = coordinator_agent(state)
+    assert result["results"][0]["student"] == "Juan Pérez"
+    assert result["results"][0]["owner"] == "juan"
+
+
 # Prueba para que el puntaje global sea la suma de los cuatro puntajes parciales
 def test_coordinator_suma_los_cuatro_puntajes():
     state = make_state()

@@ -79,6 +79,36 @@ def test_versioning_contributors_ordenados_por_cantidad():
     assert result["contributors"][1] == {"author": "ana", "commits": 1}
 
 
+# Prueba para que, con un CSV de nombres, los commits muestren el nombre real
+# del estudiante (mapeado por el login de GitHub del commit)
+def test_versioning_usa_nombre_real_por_login_de_github():
+    criteria = base_criteria()
+    c = commit("2026-06-01T10:00:00+00:00", author="juan")
+    c["author_login"] = "juan-gh"
+    repo_data = base_repo_data(commits=[c])
+    result = _analyze_versioning(repo_data, criteria, student_names={"juan-gh": "Juan Pérez"})
+    assert result["contributors"][0]["author"] == "Juan Pérez"
+    assert result["commit_log"][0]["author"] == "Juan Pérez"
+
+
+# Prueba para que, sin login de GitHub asociado al commit, se intente mapear
+# por el nombre de git como respaldo
+def test_versioning_usa_nombre_real_por_nombre_de_git_si_no_hay_login():
+    criteria = base_criteria()
+    c = commit("2026-06-01T10:00:00+00:00", author="juan")  # sin author_login
+    repo_data = base_repo_data(commits=[c])
+    result = _analyze_versioning(repo_data, criteria, student_names={"juan": "Juan Pérez"})
+    assert result["contributors"][0]["author"] == "Juan Pérez"
+
+
+# Prueba para que, sin ningun mapeo que coincida, se use el nombre de git tal cual
+def test_versioning_sin_mapeo_usa_nombre_de_git():
+    criteria = base_criteria()
+    repo_data = base_repo_data(commits=[commit("2026-06-01T10:00:00+00:00", author="juan")])
+    result = _analyze_versioning(repo_data, criteria, student_names={"otro": "Otra Persona"})
+    assert result["contributors"][0]["author"] == "juan"
+
+
 # Prueba para que un commit sin autor se cuente como Desconocido
 def test_versioning_commit_sin_autor():
     criteria = base_criteria()

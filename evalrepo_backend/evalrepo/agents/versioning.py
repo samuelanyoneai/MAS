@@ -28,9 +28,10 @@ def versioning_agent(state: EvaluationState) -> dict[str, Any]:
         return {}
 
     criteria = state["criteria"]
+    student_names = state.get("student_names") or {}
 
     try:
-        versioning_result = _analyze_versioning(repo_data, criteria)
+        versioning_result = _analyze_versioning(repo_data, criteria, student_names)
         temporal_result = _analyze_temporal(repo_data, criteria)
     except Exception as e:
         # un dato inesperado de ESTE repo no debería tumbar toda la evaluación —
@@ -61,6 +62,7 @@ def versioning_agent(state: EvaluationState) -> dict[str, Any]:
 def _analyze_versioning(
     repo_data: dict[str, Any],
     criteria: dict[str, Any],
+    student_names: dict[str, str] | None = None,
 ) -> VersioningResult:
     cfg = criteria.get("versionado", {})
     if not cfg.get("habilitado", True):
@@ -102,11 +104,17 @@ def _analyze_versioning(
     branch_count = len(branches)
     branches_ok = branch_count >= min_ramas if ramas_enabled else True
 
-    # quién hizo cada commit y cuántos le corresponden a cada quién
+    # quién hizo cada commit y cuántos le corresponden a cada quién. Si el docente
+    # subió un CSV de nombres (student_names, mapeado por login de GitHub), se
+    # muestra el nombre real; si no hay mapeo para ese commit, se usa el nombre
+    # de git tal cual (comportamiento de siempre).
+    names = student_names or {}
     contributors_count: dict[str, int] = defaultdict(int)
     commit_log: list[dict[str, Any]] = []
     for c in commits:
-        author = c.get("author") or "Desconocido"
+        raw_author = c.get("author") or "Desconocido"
+        login = c.get("author_login")
+        author = names.get(login) or names.get(raw_author) or raw_author
         contributors_count[author] += 1
         commit_log.append({
             "date": c.get("date"),

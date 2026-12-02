@@ -54,12 +54,14 @@ def initial_state(
     repo_urls: list[str],
     criteria: dict,
     github_token: str,
+    student_names: dict[str, str] | None = None,
 ) -> EvaluationState:
     """Arma el estado con el que arranca una evaluación nueva (cursor en 0, todo vacío)."""
     return EvaluationState(
         repo_urls=repo_urls,
         criteria=criteria,
         github_token=github_token,
+        student_names=student_names or {},
         current_index=0,
         current_repo_data=None,
         structural_result=None,
