@@ -11,6 +11,10 @@ class BranchFileCheck(TypedDict):
     branch: str
     path: str
     found: bool
+    # Si no se encontró donde se pidió, pero sí se encontró un archivo con el
+    # mismo nombre en otra rama/carpeta, acá queda dónde se encontró realmente
+    # (None si no se encontró en ningún lado, o si sí se encontró donde debía).
+    found_elsewhere: Optional[str]
 
 
 class AlternativeFileCheck(TypedDict):
@@ -145,6 +149,11 @@ class EvaluationState(TypedDict):
     repo_urls: list[str]
     criteria: dict[str, Any]        # Criterios cargados desde el YAML
     github_token: str
+
+    # Mapeo opcional {usuario_o_login_de_github: nombre_real}, subido por el
+    # docente como CSV (nombre,url_de_perfil_de_github). Si está vacío, los
+    # informes muestran el usuario de GitHub tal cual, como siempre.
+    student_names: dict[str, str]
 
     # Cursor de iteración
     current_index: int              # Índice del repositorio en proceso

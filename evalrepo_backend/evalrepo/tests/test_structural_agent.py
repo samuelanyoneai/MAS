@@ -82,10 +82,12 @@ def test_analyze_archivo_por_rama_encontrado():
         "archivos_por_rama": {"docs": ["README.md"]},
     }
     result = _analyze(repo_data, cfg)
-    assert result["branch_checks"] == [{"branch": "docs", "path": "README.md", "found": True}]
+    assert result["branch_checks"] == [
+        {"branch": "docs", "path": "README.md", "found": True, "found_elsewhere": None}
+    ]
 
 
-# Prueba para un requisito de archivo ausente en una rama especifica
+# Prueba para un requisito de archivo ausente en una rama especifica, sin que aparezca en ningun lado
 def test_analyze_archivo_por_rama_no_encontrado():
     repo_data = base_repo_data(branch_files={"main": [], "docs": []})
     cfg = {
@@ -94,6 +96,35 @@ def test_analyze_archivo_por_rama_no_encontrado():
     }
     result = _analyze(repo_data, cfg)
     assert result["branch_checks"][0]["found"] is False
+    assert result["branch_checks"][0]["found_elsewhere"] is None
+
+
+# Prueba para que, si el archivo no esta en la rama esperada pero si en otra, se avise donde
+def test_analyze_archivo_por_rama_no_encontrado_pero_existe_en_otra_rama():
+    repo_data = base_repo_data(branch_files={
+        "main": [], "con-ia": [], "examen_con_ia": ["Prueba/src/ia-utilizada.txt"],
+    })
+    cfg = {
+        "peso": 25, "archivos_requeridos": [], "readme_min_chars": 0,
+        "archivos_por_rama": {"con-ia": ["ia-utilizada.txt"]},
+    }
+    result = _analyze(repo_data, cfg)
+    check = result["branch_checks"][0]
+    assert check["found"] is False
+    assert check["found_elsewhere"] == "rama 'examen_con_ia', ruta 'Prueba/src/ia-utilizada.txt'"
+
+
+# Prueba para que, si el archivo no aparece en ningun lado, found_elsewhere sea None
+def test_analyze_archivo_por_rama_no_encontrado_en_ningun_lado():
+    repo_data = base_repo_data(branch_files={"main": [], "con-ia": [], "otra-rama": ["foo.txt"]})
+    cfg = {
+        "peso": 25, "archivos_requeridos": [], "readme_min_chars": 0,
+        "archivos_por_rama": {"con-ia": ["ia-utilizada.txt"]},
+    }
+    result = _analyze(repo_data, cfg)
+    check = result["branch_checks"][0]
+    assert check["found"] is False
+    assert check["found_elsewhere"] is None
 
 
 # Prueba para encontrar un archivo dentro de alguna de varias carpetas posibles

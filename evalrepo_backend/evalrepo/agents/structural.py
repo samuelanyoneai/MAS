@@ -83,7 +83,13 @@ def _analyze(repo_data: dict[str, Any], cfg: dict[str, Any]) -> StructuralResult
         branch_files_lower = {f.lower() for f in branch_files.get(branch, [])}
         for path in paths:
             found_here = _is_present(path.lower().rstrip("/"), branch_files_lower)
-            branch_checks.append({"branch": branch, "path": path, "found": found_here})
+            found_elsewhere = None
+            if not found_here:
+                found_elsewhere = _find_elsewhere(path, branch, branch_files)
+            branch_checks.append({
+                "branch": branch, "path": path, "found": found_here,
+                "found_elsewhere": found_elsewhere,
+            })
 
     # requisitos de archivo en alguna de varias carpetas posibles
     alternative_checks: list[dict[str, Any]] = []
@@ -133,6 +139,28 @@ def _is_present(required_lower: str, files_lower: set[str]) -> bool:
     # para carpetas tipo 'src/', basta con que algún archivo empiece con ese prefijo
     prefix = required_lower.rstrip("/") + "/"
     return any(f.startswith(prefix) for f in files_lower)
+
+
+def _find_elsewhere(
+    path: str,
+    rama_esperada: str,
+    branch_files: dict[str, list[str]],
+) -> str | None:
+    """Si un archivo no apareció en la rama/ruta donde se esperaba, busca un
+    archivo con el mismo nombre en cualquier carpeta de cualquier rama que ya
+    se haya descargado (ver extraction_agent: cuando hay archivos_por_rama
+    configurado, se traen TODAS las ramas del repo, no solo la nombrada).
+    Devuelve "rama 'x', ruta 'y'" si lo encuentra, o None si no aparece en
+    ningún lado. Es solo informativo — no cambia si el check se da por cumplido."""
+    nombre = path.rstrip("/").rsplit("/", 1)[-1].lower()
+    if not nombre:
+        return None
+    for branch, files in branch_files.items():
+        for f in files:
+            f_nombre = f.rstrip("/").rsplit("/", 1)[-1].lower()
+            if f_nombre == nombre:
+                return f"rama '{branch}', ruta '{f}'"
+    return None
 
 
 def _find_in_any_folder(nombre: str, carpetas: list[str], files: set[str]) -> str | None:

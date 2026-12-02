@@ -167,6 +167,11 @@ def _obs_estructural(r: dict[str, Any]) -> str:
     for c in s.get("branch_checks", []):
         estado = "OK" if c["found"] else "FALTA"
         parts.append(f"{c['path']} en rama {c['branch']}: {estado}.")
+        if not c["found"] and c.get("found_elsewhere"):
+            parts.append(
+                f"Alerta: no se encontró en la ubicación esperada, pero sí se "
+                f"encontró en {c['found_elsewhere']}."
+            )
     for c in s.get("alternative_checks", []):
         if c["found"]:
             parts.append(f"{c['nombre']} encontrado en {c['found_in']}.")

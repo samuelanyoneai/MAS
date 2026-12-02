@@ -90,10 +90,17 @@ def _fetch_repo(url: str, token: str, criteria: dict[str, Any]) -> dict[str, Any
     try:
         for commit in repo.get_commits(since=inicio, until=fin):
             c = commit.commit
+            # commit.author es la cuenta de GitHub que linkeo el commit (puede ser
+            # None si el email del commit no coincide con ninguna cuenta); c.author
+            # es el autor "de git" (nombre/email del .gitconfig), siempre presente.
+            # Se guardan los dos: el login de GitHub es la clave confiable para
+            # mapear a un nombre real via el CSV de estudiantes; el nombre de git
+            # queda como respaldo cuando no hay cuenta de GitHub asociada.
             commits_raw.append({
                 "sha": commit.sha[:8],
                 "message": c.message.split("\n")[0],
                 "author": c.author.name if c.author else "unknown",
+                "author_login": commit.author.login if commit.author else None,
                 "date": c.author.date.isoformat() if c.author and c.author.date else None,
         })
     except GithubException as e:
@@ -121,6 +128,11 @@ def _fetch_repo(url: str, token: str, criteria: dict[str, Any]) -> dict[str, Any
     archivos_por_rama = criteria.get("estructural", {}).get("archivos_por_rama", {})
     requisitos_por_rama = criteria.get("contenido", {}).get("requisitos_por_rama", [])
     ramas_a_revisar = set(archivos_por_rama) | {g.get("rama") for g in requisitos_por_rama if g.get("rama")}
+    # si hay requisitos de archivo por rama, traemos TODAS las ramas del repo
+    # (no solo las nombradas en los criterios) para poder buscar un archivo mal
+    # ubicado en cualquier otra rama, no solo en la esperada
+    if archivos_por_rama:
+        ramas_a_revisar |= set(branches)
     for branch_name in ramas_a_revisar:
         if branch_name in branch_files:
             continue

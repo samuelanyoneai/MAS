@@ -188,6 +188,11 @@
           {{ 'Presente' if c.found else 'Ausente' }}
         </span>
       </div>
+      {% if not c.found and c.found_elsewhere %}
+      <div style="font-size:12px;color:#92400E;background:#FFFBEB;border:1px solid #FDE68A;border-radius:6px;padding:6px 10px;margin:4px 0 8px">
+        ⚠ No se encontró en la ubicación esperada, pero sí se encontró en {{ c.found_elsewhere }}.
+      </div>
+      {% endif %}
       {% endfor %}
     </div>
     {% endif %}

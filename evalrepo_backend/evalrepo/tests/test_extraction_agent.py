@@ -122,6 +122,33 @@ def test_extraction_agent_exitoso():
     assert result == {"current_repo_data": {"owner": "juan"}}
 
 
+# Prueba para que, cuando hay archivos_por_rama configurado, se traigan TODAS las
+# ramas del repo (no solo las nombradas en los criterios) — necesario para que
+# structural_agent pueda buscar un archivo mal ubicado en cualquier otra rama
+def test_fetch_repo_trae_todas_las_ramas_si_hay_archivos_por_rama():
+    repo = MagicMock()
+    repo.get_commits.return_value = []
+    repo.default_branch = "main"
+    repo.get_git_tree.return_value = MagicMock(tree=[])
+    repo.get_branches.return_value = [
+        MagicMock(name="main"), MagicMock(name="con-ia"), MagicMock(name="examen_con_ia"),
+    ]
+    for m, n in zip(repo.get_branches.return_value, ["main", "con-ia", "examen_con_ia"]):
+        m.name = n
+    repo.get_readme.side_effect = GithubException(404, {}, {})
+
+    g = MagicMock()
+    g.get_repo.return_value = repo
+    criteria = base_criteria(
+        estructural={"habilitado": True, "peso": 25, "archivos_por_rama": {"con-ia": ["ia-utilizada.txt"]}},
+    )
+
+    with patch.object(extraction, "Github", return_value=g):
+        repo_data = extraction._fetch_repo("https://github.com/juan/proyecto", "tok", criteria)
+
+    assert set(repo_data["branch_files"].keys()) == {"main", "con-ia", "examen_con_ia"}
+
+
 # Prueba para que _fetch_named_files respete el limite de archivos
 def test_fetch_named_files_respeta_max_files():
     repo = MagicMock()
