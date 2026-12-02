@@ -178,7 +178,7 @@ def test_run_evaluation_error_fatal(fake_db):
     fake_db.store["evaluations"] = [{"id": "ev1", "status": "running"}]
     with patch.object(main, "db", lambda: fake_db):
         with patch("main.build_graph") as mock_build:
-            mock_build.return_value.invoke.side_effect = FatalEvaluationError("token invalido")
+            mock_build.return_value.stream.side_effect = FatalEvaluationError("token invalido")
             run(main._run_evaluation("ev1", ["https://github.com/a/b"], {}, "bad-token"))
     row = fake_db.store["evaluations"][0]
     assert row["status"] == "error"
@@ -190,7 +190,7 @@ def test_run_evaluation_error_generico(fake_db):
     fake_db.store["evaluations"] = [{"id": "ev1", "status": "running"}]
     with patch.object(main, "db", lambda: fake_db):
         with patch("main.build_graph") as mock_build:
-            mock_build.return_value.invoke.side_effect = ValueError("algo raro")
+            mock_build.return_value.stream.side_effect = ValueError("algo raro")
             run(main._run_evaluation("ev1", ["https://github.com/a/b"], {}, "token"))
     row = fake_db.store["evaluations"][0]
     assert row["status"] == "error"
@@ -203,10 +203,47 @@ def test_run_evaluation_exitoso(fake_db):
     final_state = {"results": [], "errors": [], "consolidated_report": "<html></html>"}
     with patch.object(main, "db", lambda: fake_db):
         with patch("main.build_graph") as mock_build:
-            mock_build.return_value.invoke.return_value = final_state
+            mock_build.return_value.stream.return_value = [final_state]
             run(main._run_evaluation("ev1", ["https://github.com/a/b"], {}, "token"))
     row = fake_db.store["evaluations"][0]
     assert row["status"] == "done"
+
+
+# Prueba para que el progreso se actualice repo por repo durante el stream, no
+# solo al final (antes la barra de progreso del frontend se quedaba "congelada")
+def test_run_evaluation_actualiza_processed_repos_incrementalmente(fake_db):
+    fake_db.store["evaluations"] = [{"id": "ev1", "status": "running"}]
+    repo_a = {"student": "juan", "repo_name": "a", "url": "https://github.com/juan/a"}
+    repo_b = {"student": "ana", "repo_name": "b", "url": "https://github.com/ana/b"}
+    # el grafo real emite un "step" por cada vuelta del ciclo, con "results" creciendo de a uno
+    steps = [
+        {"results": [repo_a], "errors": [], "consolidated_report": None},
+        {"results": [repo_a, repo_b], "errors": [], "consolidated_report": "<html></html>"},
+    ]
+    seen_processed = []
+    orig_update = fake_db.table
+
+    def spy_table(name):
+        q = orig_update(name)
+        if name == "evaluations":
+            orig_execute = q.execute
+            def execute():
+                if q._update_data and "processed_repos" in q._update_data:
+                    seen_processed.append(q._update_data["processed_repos"])
+                return orig_execute()
+            q.execute = execute
+        return q
+
+    with patch.object(main, "db", lambda: fake_db):
+        with patch.object(fake_db, "table", spy_table):
+            with patch("main.build_graph") as mock_build:
+                mock_build.return_value.stream.return_value = steps
+                run(main._run_evaluation("ev1", ["https://github.com/juan/a", "https://github.com/ana/b"], {}, "token"))
+
+    # el 1 y el 2 tienen que verse ANTES de que termine todo el lote (progreso
+    # incremental); el ultimo 2 es el update final al marcar status="done"
+    assert seen_processed[:2] == [1, 2]
+    assert len(fake_db.store["repo_results"]) == 2
 
 
 # Prueba para que _mark_evaluation_error no lance si Supabase tambien esta caido

@@ -79,6 +79,10 @@ class EvaluationRequest(BaseModel):
     # Se fusiona sobre el YAML base (criteria_path o default.yaml); lo que no se envía
     # aquí conserva el valor del YAML, así el docente no tiene que repetir todo.
     criteria: dict[str, Any] | None = None
+    # Mapeo opcional {usuario_de_github: nombre_real}, armado por el frontend a
+    # partir de un CSV (nombre,url_de_perfil_de_github) que sube el docente. Si
+    # no se manda, los informes muestran el usuario de GitHub como siempre.
+    student_names: dict[str, str] | None = None
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -156,6 +160,7 @@ async def start_evaluation(
         repo_urls=request.repo_urls,
         criteria=criteria,
         github_token=request.github_token,
+        student_names=request.student_names or {},
     )
 
     logger.info("[API] Evaluación %s creada — %d repos", evaluation_id, len(request.repo_urls))
@@ -423,11 +428,52 @@ async def validate_criteria(body: dict[str, Any]) -> dict[str, Any]:
         return {"valid": False, "error": str(e)}
 
 
+def _save_repo_result(evaluation_id: str, r: dict[str, Any]) -> None:
+    db().table("repo_results").insert({
+        "evaluation_id": evaluation_id,
+        "url":        r.get("url", ""),
+        "owner":      r.get("owner", ""),
+        "repo_name":  r.get("repo_name", ""),
+        "student":    r.get("student", ""),
+        "global_score":       r.get("global_score", 0),
+        "alerts":             r.get("alerts", []),
+        "pattern_label":      r.get("pattern_label", ""),
+        "structural_result":  r.get("structural"),
+        "versioning_result":  r.get("versioning"),
+        "temporal_result":    r.get("temporal"),
+        "content_result":     r.get("content"),
+        "report_html":        r.get("report_html"),
+        "error":              r.get("error"),
+    }).execute()
+
+
+def _run_graph_with_progress(
+    graph: Any, state: EvaluationState, evaluation_id: str,
+) -> EvaluationState:
+    """Corre el grafo repo por repo (en vez de invoke() de una sola vez) y guarda
+    cada resultado en Supabase apenas el coordinador lo termina, actualizando
+    processed_repos en el momento — así el frontend ve el progreso avanzar en
+    vez de quedarse "congelado" hasta que se procesa todo el lote completo."""
+    final_state: EvaluationState = state
+    saved = 0
+    for step in graph.stream(state, stream_mode="values"):
+        final_state = step
+        results = step.get("results", [])
+        while saved < len(results):
+            _save_repo_result(evaluation_id, results[saved])
+            saved += 1
+            db().table("evaluations").update({"processed_repos": saved}).eq(
+                "id", evaluation_id
+            ).execute()
+    return final_state
+
+
 async def _run_evaluation(
     evaluation_id: str,
     repo_urls: list[str],
     criteria: dict[str, Any],
     github_token: str,
+    student_names: dict[str, str] | None = None,
 ) -> None:
     """Corre el grafo y va guardando los resultados en Supabase a medida que salen."""
 
@@ -441,31 +487,24 @@ async def _run_evaluation(
             repo_urls=repo_urls,
             criteria=criteria,
             github_token=github_token,
+            student_names=student_names,
         )
 
         loop = asyncio.get_event_loop()
         final_state: EvaluationState = await loop.run_in_executor(
-            None, lambda: graph.invoke(state)
+            None, _run_graph_with_progress, graph, state, evaluation_id
         )
 
-        # va guardando cada repo procesado
+        # generate_reports_node llena report_html recién al final del grafo, así que
+        # las filas que se guardaron durante el recorrido (ver _run_graph_with_progress)
+        # quedaron con report_html en None — ahora se completan con un update.
         for r in final_state["results"]:
-            db().table("repo_results").insert({
-                "evaluation_id": evaluation_id,
-                "url":        r.get("url", ""),
-                "owner":      r.get("owner", ""),
-                "repo_name":  r.get("repo_name", ""),
-                "student":    r.get("student", ""),
-                "global_score":       r.get("global_score", 0),
-                "alerts":             r.get("alerts", []),
-                "pattern_label":      r.get("pattern_label", ""),
-                "structural_result":  r.get("structural"),
-                "versioning_result":  r.get("versioning"),
-                "temporal_result":    r.get("temporal"),
-                "content_result":     r.get("content"),
-                "report_html":        r.get("report_html"),
-                "error":              r.get("error"),
-            }).execute()
+            if r.get("report_html"):
+                db().table("repo_results").update({
+                    "report_html": r["report_html"],
+                }).eq("evaluation_id", evaluation_id).eq(
+                    "student", r.get("student", "")
+                ).eq("repo_name", r.get("repo_name", "")).execute()
 
         # ya terminó, se marca como lista
         db().table("evaluations").update({
